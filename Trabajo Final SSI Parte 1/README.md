@@ -3,32 +3,29 @@
 Aplicacion C con TUI, persistencia, gestion de usuarios y libros, operaciones
 de procesamiento y una vulnerabilidad deliberada en `login_user()`.
 
-## Compilar
-
-Linux:
-
-```sh
-make
-```
-
-Para seleccionar una arquitectura:
+## Reproducir en 2 comandos (correccion rapida)
 
 ```sh
 make 64
-make 32
+python3 exploit.py --binary ./biblioteca_64 --bits 64
 ```
 
-En Windows con MSYS2 se puede compilar con el mismo Makefile o con GCC:
+El segundo comando localiza la direccion de `win()` automaticamente con `nm`
+(no requiere pasos manuales adicionales) y debe terminar imprimiendo:
 
-```sh
-gcc -O0 -g -fno-stack-protector -fno-pie -no-pie -m64 \
-  main.c auth.c books.c ui.c win.c -o biblioteca_64.exe
+```
+[!] Ejecucion redirigida a win() -- Buffer Overflow explotado con exito.
+SSI{...}
 ```
 
-## Ejecutar
+Para probar la aplicacion de forma normal (TUI, usuarios, libros,
+procesamiento), ejecutar simplemente `./biblioteca_64` tras compilar.
+
+## Compilar
 
 ```sh
-./biblioteca_64
+make 64    # arquitectura requerida (contraria al binario de 32 bits del profesorado)
+make 32    # alternativa, si se necesitara
 ```
 
 Los ficheros `usuarios.dat`, `libros.dat` e `informe.txt` se usan para la
@@ -47,28 +44,21 @@ modificacion o eliminacion de libros, el cambio tambien se revierte en
 memoria. Las entradas numericas de los menus y de los campos numericos se
 validan antes de utilizarlas.
 
-## Exploit
+## Exploit: como funciona
 
-El exploit local obtiene `win` automaticamente si `nm` esta disponible:
+La vulnerabilidad esta en `login_user()` (`auth.c`): el nombre de usuario se
+lee en un buffer de 256 bytes y se copia con `strcpy()`, sin comprobar
+tamano, a una variable local de 32 bytes. Un nombre de usuario de mas de 32
+bytes desborda la pila y puede sobrescribir la direccion de retorno de la
+funcion, redirigiendo la ejecucion a `win()` (nunca invocada desde el flujo
+normal), que muestra el contenido de `flag.txt`.
 
-```sh
-python3 exploit.py --binary ./biblioteca_64 --bits 64
-python3 exploit.py --binary ./biblioteca_32 --bits 32
-```
+Offset medido con `gdb` (`disassemble login_user`) sobre el binario real:
+`username` esta en `rbp-0x30` y la direccion de retorno en `rbp+0x8`
+(0x30 + 8 = **56 bytes**). Verificado ejecutando el exploit: con offset 56
+se alcanza `win()`; con 40 (valor inicial, incorrecto) el login falla sin
+desbordar la direccion de retorno.
 
-Para un servicio remoto:
-
-```sh
-python3 exploit.py --host 10.6.31.40 --port 4201 --win 0x401xxx --offset 56 --bits 64
-```
-
-El valor de `--win` debe corresponder a la direccion real de `win()` en el
-objetivo. `--offset` permite ajustar el desplazamiento exacto obtenido con
-desensamblado o un ciclo cíclico.
-
-El offset de 56 bytes para 64 bits fue medido con `gdb` (`disassemble
-login_user`) sobre el binario real: `username` esta en `rbp-0x30` y la
-direccion de retorno en `rbp+0x8` (0x30 + 8 = 56). Verificado ejecutando
-el exploit contra `./biblioteca_64`: con offset 56 se alcanza `win()` y
-se vuelca la flag; con offset 40 (el valor que traia por defecto el
-script) el login simplemente falla sin desbordar la direccion de retorno.
+Para un binario de 32 bits, repetir la misma medicion con `gdb` antes de
+asumir el offset de 44 bytes que trae el script por defecto — no ha sido
+verificado del mismo modo.
