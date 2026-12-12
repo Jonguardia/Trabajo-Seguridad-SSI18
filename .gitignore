@@ -21,6 +21,3 @@ __pycache__/
 # Sistema
 Thumbs.db
 desktop.ini
-
-# Carpetas ajenas al trabajo (revisa si quieres mantenerlas fuera)
-telnet.4/
