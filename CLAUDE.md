@@ -36,8 +36,9 @@ Binario del profesorado disponible en 10.6.31.40:4218 (a partir de la semana ind
 ## Estado actual
 - [x] Parte 1: TUI completa
 - [x] Parte 1: vulnerabilidad BOF introducida y función win()
-- [x] Parte 1: exploit local funcional (con offset corregido a 56)
-- [ ] Parte 1: aplicar limpieza pendiente (passwd.txt, .exe, offset en exploit.py/README)
-- [ ] Parte 2: medir offset real del binario del profesorado y exploit contra `execute_cmd`
+- [x] Parte 1: exploit local funcional (offset corregido a 56, verificado en dos máquinas: sesión de revisión y la VM Xubuntu del alumno, flag `SSI{buffer_overflow_academico}` obtenida en ambas)
+- [x] Parte 1: limpieza aplicada (passwd.txt borrados, offset corregido en exploit.py/README; commit `f40b2f2`)
+- [x] **Parte 1: COMPLETA Y ENTREGABLE**
+- [ ] Parte 2: medir offset real del binario del profesorado (`telnet.4/telnetd4.32.bin`, ELF 32-bit) con gdb/objdump y exploit contra `execute_cmd`
 - [ ] Parte 3: módulo Metasploit (Ruby)
-- [ ] Parte 4: memoria técnica
+- [ ] Parte 4: memoria técnica (puede ya redactarse la sección de la Parte 1 con el hallazgo del offset 40→56 como ejemplo de metodología de análisis)
