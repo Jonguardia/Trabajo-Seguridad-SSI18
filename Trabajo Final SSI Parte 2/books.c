@@ -323,7 +323,6 @@ int delete_book(Book *books, int *num_books, const char *filename) {
 
 /* -------------------- procesamiento de informacion -------------------- */
 
-static int cmp_year;
 static void sort_by(Book *books, int num_books, int by_rating) {
     /* ordenacion por burbuja: suficiente para el tamano de la coleccion */
     for (int i = 0; i < num_books - 1; i++) {
@@ -338,7 +337,6 @@ static void sort_by(Book *books, int num_books, int by_rating) {
             }
         }
     }
-    (void)cmp_year;
 }
 
 void sort_books_menu(Book *books, int num_books) {

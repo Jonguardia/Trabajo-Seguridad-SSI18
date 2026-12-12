@@ -19,11 +19,20 @@ Repositorio de desarrollo para las cuatro fases del proyecto de explotación de 
 ## 🐧 2. Flujo de Trabajo en Linux (Escritorio Virtual)
 
 ### 🚀 Al abrir un escritorio virtual nuevo (1 solo comando)
-Copia y pega esta línea completa en la terminal (sustituyendo `TU_TOKEN` por tu *Personal Access Token* de GitHub) para clonar el proyecto, configurar Git, crear la flag de prueba e instalar `pwntools`:
+Copia y pega esta línea completa en la terminal para clonar el proyecto,
+configurar Git, crear la flag de prueba e instalar `pwntools`. Git pedirá tus
+credenciales de GitHub la primera vez (usuario + *Personal Access Token* como
+contraseña, nunca el token escrito en este fichero):
 
 ```bash
-cd ~/Escritorio && git clone https://Jonguardia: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@github.com/Jonguardia/Trabajo-Seguridad-SSI18.git && cd Trabajo-Seguridad-SSI18 && chmod +x *.sh && ./setup.sh
+cd ~/Escritorio && git clone https://github.com/Jonguardia/Trabajo-Seguridad-SSI18.git && cd Trabajo-Seguridad-SSI18 && chmod +x *.sh && ./setup.sh
 ```
+
+> ⚠️ Nunca pegues un *Personal Access Token* directamente en la URL de un
+> comando que vaya a quedar guardado en un fichero del repositorio (como
+> este README): queda expuesto en el historial de git para siempre, incluso
+> si lo borras despues. Si git te pide contrasena al clonar o hacer push,
+> pegalo solo ahi, en el prompt interactivo.
 
 ### 🔄 Si ya tienes la carpeta clonada y quieres bajar cambios
 ```bash
