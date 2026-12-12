@@ -1,3 +1,26 @@
+# Binarios Windows (no se entregan)
+*.exe
+*.dll
+*.obj
+*.pdb
+
+# Binarios Linux compilados (añade excepción abajo si quieres subir el definitivo)
+*.o
+*.out
+
+# Python
 __pycache__/
 *.pyc
-*.exe
+*.pyo
+
+# Entornos / editores
+.vscode/
+.idea/
+*.swp
+
+# Sistema
+Thumbs.db
+desktop.ini
+
+# Carpetas ajenas al trabajo (revisa si quieres mantenerlas fuera)
+telnet.4/
