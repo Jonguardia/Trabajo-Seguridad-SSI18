@@ -3,7 +3,7 @@
 Aplicacion C con TUI, persistencia, gestion de usuarios y libros, operaciones
 de procesamiento y una vulnerabilidad deliberada en `login_user()`.
 
-## Reproducir en 2 comandos (correccion rapida)
+## Reproducir en 2 comandos
 
 ```sh
 make 64
