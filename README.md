@@ -52,6 +52,11 @@ Desde la carpeta `C:\Users\jongu\Desktop\Trabajo David Jon`, ejecuta:
 
 ## 🛠️ 4. Comandos Rápidos de Análisis y Pruebas
 
+* **Motrar el arbol**
+  ```bash
+  tree /f
+  ```
+
 * **Comprobar arquitectura del binario del laboratorio (32 vs 64 bits):**
   ```bash
   file ./binario
