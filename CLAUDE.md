@@ -10,7 +10,8 @@ Binario del profesorado disponible en 10.6.31.40:4218 (a partir de la semana ind
 - `memoria.md` (pendiente de crear): documento técnico final, máximo 6 páginas, formato Markdown, sin imágenes ni capturas.
 
 ## Arquitectura
-- El binario del profesor es de [32/64] bits → mi aplicación debe compilarse en [la contraria].
+- Binario del profesorado (`telnet.4/telnetd4.32.bin`): ELF 32-bit, Intel 80386, no stripped. Confirmado con `file`.
+- Mi aplicación (`biblioteca_64`) se compila en 64 bits → arquitectura contraria, correcto según el enunciado.
 - Los binarios de entrega se compilan y se prueban en Linux (la máquina de laboratorio o WSL2), nunca en Windows. No se suben `.exe` al repo.
 
 ## Reglas de trabajo
