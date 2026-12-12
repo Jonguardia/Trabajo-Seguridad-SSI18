@@ -42,6 +42,7 @@ Binario del profesorado disponible en 10.6.31.40:4218 (a partir de la semana ind
 - [x] Parte 2: offset real medido con gdb + patrón cíclico de pwntools = **372 bytes** hasta la dirección de retorno en `verifyUserPass` (buffer `gets()` en `ebp-0x170`); sin canario activo en esa función concreta aunque el binario sí lo tenga a nivel global (solo protege funciones internas de glibc)
 - [x] Parte 2: exploit funcional contra `execute_cmd` (`0x0804a052`, llama a `system("/bin/sh ")`) verificado contra el binario real en `10.6.31.40:4218`, shell obtenida como usuario `ssi18`, flag `trabajo{db572e8a51665e4a3b4e7b0f06517320}` capturada en `/flags/ssi18_flag.txt`
 - [x] **Parte 2: carpeta limpiada** — se eliminó un duplicado accidental del código de `biblioteca_64` (Parte 1) que estaba en "Trabajo Final SSI Parte 2"; ahora contiene el `exploit.py` y `README.md` reales de esta parte
-- [ ] Parte 2: decidir si mantener `telnet.4/etc/passwd` (symlink de pruebas locales) en el repo
+- [x] Parte 2: `telnet.4/etc/passwd` (symlink de pruebas locales) se mantiene en el repo — util para reproducir la prueba local sin depender del servidor del laboratorio
+- [x] **Parte 2: COMPLETA Y ENTREGABLE**
 - [ ] Parte 3: módulo Metasploit (Ruby)
 - [ ] Parte 4: memoria técnica (puede ya redactarse la sección de la Parte 1 con el hallazgo del offset 40→56 como ejemplo de metodología de análisis)
