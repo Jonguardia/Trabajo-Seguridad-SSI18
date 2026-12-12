@@ -9,10 +9,21 @@ Binario del profesorado disponible en 10.6.31.40:4218 (a partir de la semana ind
 - `Trabajo Final SSI Parte 3/` (pendiente de crear): módulo Ruby para Metasploit.
 - `memoria.md` (pendiente de crear): documento técnico final, máximo 6 páginas, formato Markdown, sin imágenes ni capturas.
 
-## Arquitectura
+## Arquitectura (confirmado)
 - Binario del profesorado (`telnet.4/telnetd4.32.bin`): ELF 32-bit, Intel 80386, no stripped. Confirmado con `file`.
 - Mi aplicación (`biblioteca_64`) se compila en 64 bits → arquitectura contraria, correcto según el enunciado.
 - Los binarios de entrega se compilan y se prueban en Linux (la máquina de laboratorio o WSL2), nunca en Windows. No se suben `.exe` al repo.
+
+## Parte 1 — Estado verificado (12/12, sesión de revisión)
+- Compilación limpia con el Makefile (`make 64`), sin warnings.
+- BOF confirmado funcionando de verdad ejecutando el binario (no solo leyendo código):
+  - `username` vulnerable está en `rbp-0x30`, dirección de retorno en `rbp+0x8` (medido con gdb, `disassemble login_user`).
+  - **Offset real hasta la dirección de retorno: 56 bytes** (NO 40, que es el valor que trae por defecto `exploit.py` y documenta el README — está mal y hay que corregirlo).
+  - Comando que SÍ funciona: `python3 exploit.py --binary ./biblioteca_64 --win <addr de win con nm> --offset 56 --bits 64` → imprime la flag real.
+  - Pendiente: cambiar el default de `exploit.py` (línea del offset, `44 if 32 else 40` → 56) y el ejemplo del README.
+- Checklist de requisitos del PDF (TUI, usuarios, CRUD, ficheros, ≥3 operaciones, modularidad): todos cumplidos.
+- `passwd.txt` (en Parte 1 y Parte 2): confirmado con `grep` que NO se usa en ningún `.c`/`.h` — es un fichero huérfano con formato de `/etc/passwd` falso, no pertenece a la entrega. Borrar.
+- Limpieza pendiente de aplicar: borrar `passwd.txt` (Parte 1 y 2), borrar `biblioteca_32.exe`/`biblioteca_64.exe` de la Parte 2, decidir si se mantiene `telnet.4/` en el repo (no es parte de la entrega).
 
 ## Reglas de trabajo
 - Antes de cualquier `git push`, ejecutar `git status` y mostrarme qué se va a subir antes de confirmarlo.
@@ -20,11 +31,13 @@ Binario del profesorado disponible en 10.6.31.40:4218 (a partir de la semana ind
 - Al terminar una funcionalidad o parte, preguntar antes de pasar a la siguiente.
 - Para probar el exploit local, usar: `socat TCP-LISTEN:PUERTO,reuseaddr,fork EXEC:./binario`
 - La flag remota de la Parte 2 está en `/flag/flag.txt`; la de la Parte 1 en `./flag.txt`.
+- Para cualquier offset de BOF (Parte 1 o Parte 2), no asumir valores de ejemplos — medirlo con gdb (`disassemble <función>`, comprobar `rbp` de buffer vulnerable vs `rbp+0x8` de retorno) y verificarlo ejecutando el exploit contra el binario real antes de darlo por bueno.
 
 ## Estado actual
-- [ ] Parte 1: TUI completa
-- [ ] Parte 1: vulnerabilidad BOF introducida y función win()
-- [ ] Parte 1: exploit local funcional
-- [ ] Parte 2: exploit contra binario del profesorado
+- [x] Parte 1: TUI completa
+- [x] Parte 1: vulnerabilidad BOF introducida y función win()
+- [x] Parte 1: exploit local funcional (con offset corregido a 56)
+- [ ] Parte 1: aplicar limpieza pendiente (passwd.txt, .exe, offset en exploit.py/README)
+- [ ] Parte 2: medir offset real del binario del profesorado y exploit contra `execute_cmd`
 - [ ] Parte 3: módulo Metasploit (Ruby)
 - [ ] Parte 4: memoria técnica
