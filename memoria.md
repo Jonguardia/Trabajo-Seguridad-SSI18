@@ -1,187 +1,288 @@
-# Memoria técnica — Trabajo Final SSI18
+# Memoria técnica — Trabajo Final SSI (grupo SSI18)
 
-## 1. Introducción
+> Documento máximo 6 páginas, sin imágenes ni capturas. Todas las
+> afirmaciones de este documento están respaldadas por ejecución real
+> (gdb, el binario correspondiente, o el servidor remoto), nunca por
+> cálculo teórico sin verificar — ver la metodología de cada parte.
 
-Este documento describe el desarrollo del trabajo final de la asignatura de
-Seguridad Informática, grupo **SSI18**, que consta de cuatro partes:
-desarrollo de una aplicación C con una vulnerabilidad Buffer Overflow
-deliberada (Parte 1), explotación remota del binario proporcionado por el
-profesorado (Parte 2), desarrollo de un módulo de Metasploit (Parte 3) y la
-presente memoria (Parte 4). Se detalla la metodología de análisis seguida,
-los problemas encontrados y las decisiones técnicas adoptadas en cada fase
-completada.
+## 1. Introducción y arquitecturas
 
-## 2. Parte 1 — Aplicación C con vulnerabilidad deliberada
+El trabajo consta de cuatro partes: una aplicación propia en C con una
+vulnerabilidad de *buffer overflow* (BOF) introducida deliberadamente y
+su exploit local (Parte 1); un exploit remoto contra un binario cerrado
+proporcionado por el profesorado (Parte 2); un módulo de Metasploit en
+Ruby que generaliza esa segunda vulnerabilidad a cualquier payload
+(Parte 3); y esta memoria (Parte 4).
 
-### 2.1. Descripción de la aplicación
+Por requisito del enunciado, la aplicación propia y el binario del
+profesorado usan arquitecturas opuestas: `biblioteca_64` se compila en
+64 bits, mientras que `telnetd4.32.bin` es un ELF de 32 bits, Intel
+80386, confirmado con `file`.
 
-Se desarrolló una aplicación de gestión de biblioteca personal (`biblioteca_64`)
-con interfaz de texto (TUI), gestión de usuarios (registro, login, logout,
-control de duplicados) y gestión de libros (alta, baja, modificación,
-búsqueda, listado), con persistencia en ficheros (`usuarios.dat`,
-`libros.dat`) y procesamiento de información (ordenación, estadísticas,
-generación de informes). El binario del profesorado es de 32 bits, por lo
-que, según el enunciado, la aplicación propia debía compilarse en 64 bits
-(arquitectura contraria); así se hizo.
+## 2. Parte 1 — BOF propio en `biblioteca_64`
 
-### 2.2. Vulnerabilidad introducida
+### 2.1 La vulnerabilidad
 
-La vulnerabilidad se introdujo deliberadamente en `login_user()` (`auth.c`):
-el nombre de usuario se lee en un buffer de 256 bytes y se copia con
-`strcpy()`, sin comprobación de tamaño, a una variable local `char[32]`. Un
-nombre de usuario suficientemente largo desborda la pila y puede sobrescribir
-la dirección de retorno de la función, redirigiendo la ejecución a `win()` —
-una función presente en el binario pero nunca invocada desde el flujo normal
-del programa, que se limita a mostrar el contenido de `flag.txt`.
+La vulnerabilidad está en `login_user()` (`auth.c`): el nombre de
+usuario se lee en un buffer de entrada de 256 bytes y se copia con
+`strcpy()` — sin comprobación de tamaño — a una variable local de 32
+bytes. Una entrada de usuario suficientemente larga desborda la pila y
+puede sobrescribir la dirección de retorno de la función, redirigiendo
+la ejecución a `win()`, una función nunca invocada desde el flujo
+normal del programa, que muestra el contenido de `flag.txt`.
 
-### 2.3. Metodología de análisis y hallazgo del offset
+### 2.2 Metodología: medir el offset, no asumirlo
 
-En vez de asumir el offset de ejemplo que traía inicialmente el script de
-explotación (40 bytes), se midió el offset real con `gdb`:
+El script de exploit de partida (`exploit.py`) traía un offset por
+defecto de 40 bytes para el caso de 64 bits, heredado de un ejemplo
+genérico. Siguiendo la regla de trabajo del proyecto de no asumir
+ningún offset de BOF sin medirlo, se desensambló la función real con
+gdb:
 
-- Se desensambló `login_user()` (`disassemble login_user`) para localizar la
-  posición relativa del buffer vulnerable y de la dirección de retorno
-  guardada.
-- Se confirmó que la variable `username` vulnerable se ubica en `rbp-0x30` y
-  la dirección de retorno en `rbp+0x8`, lo que da un offset real de
-  `0x30 + 0x8 = 56` bytes, no 40.
-- Se verificó ejecutando el exploit real: con offset 56 se alcanza `win()`
-  correctamente; con el valor por defecto de 40 el login simplemente falla,
-  sin llegar a desbordar la dirección de retorno.
+```sh
+gdb -q ./biblioteca_64
+(gdb) disassemble login_user
+```
 
-Este hallazgo (40 → 56) se documentó como ejemplo de metodología: **no debe
-asumirse ningún offset de un ejemplo o plantilla sin medirlo y verificarlo
-contra el binario real**, ya que valores aparentemente razonables pueden ser
-incorrectos para la disposición de pila específica de cada binario y cada
-arquitectura.
+El desensamblado mostró que la variable `username` vulnerable está
+almacenada en `rbp-0x30` y que la dirección de retorno guardada está en
+`rbp+0x8` (la posición estándar justo tras el `rbp` guardado, en la
+convención x86-64 con `push %rbp; mov %rsp,%rbp`). El offset hasta la
+dirección de retorno es, por tanto:
 
-### 2.4. Resultado
+```
+0x30 + 8 = 48 + 8 = 56 bytes
+```
 
-El exploit (`exploit.py`, usando `pwntools`) construye un payload de
-relleno hasta el offset medido seguido de la dirección de `win()` (obtenida
-dinámicamente con `nm`), y se verificó funcionando en dos máquinas distintas,
-obteniendo la flag `SSI{buffer_overflow_academico}` en ambas ejecuciones.
+### 2.3 Verificación ejecutando el exploit, no solo leyendo código
 
-## 3. Parte 2 — Exploit remoto contra el binario del profesorado
+El valor teórico se contrastó ejecutando el exploit con ambos offsets:
 
-### 3.1. Identificación del binario y sus protecciones
+- Con **offset 40** (el valor que traía `exploit.py` por defecto): el
+  `strcpy()` no llega a alcanzar la dirección de retorno, el login
+  simplemente falla sin desbordar lo necesario, y no se llega a `win()`.
+- Con **offset 56** (el valor medido con gdb): el exploit sobrescribe
+  correctamente la dirección de retorno con la dirección de `win()`
+  (obtenida con `nm ./biblioteca_64 | grep win`) y el programa imprime:
 
-El binario proporcionado (`telnetd4.32.bin`) se identificó como un ELF de
-32 bits, arquitectura Intel 80386, enlazado estáticamente y no *stripped*
-(`file`). Al no estar *stripped*, los nombres de función originales
-permanecen presentes, lo que facilitó notablemente la localización de
-funciones relevantes sin necesidad de identificarlas por patrones de bytes.
+  ```
+  [!] Ejecucion redirigida a win() -- Buffer Overflow explotado con exito.
+  SSI{buffer_overflow_academico}
+  ```
 
-El análisis de protecciones con `checksec` mostró: RELRO parcial, canario de
-pila presente a nivel de binario, NX activado y ausencia de PIE (base fija
-`0x8048000`). Esta última característica es especialmente relevante para la
-metodología, ya que al no haber aleatorización de la base del binario, las
-direcciones de las funciones propias son constantes entre ejecuciones y no
-dependen de factores externos, a diferencia de la pila (ver sección 3.4).
+Este resultado (flag `SSI{buffer_overflow_academico}`) se reprodujo en
+dos máquinas distintas — la sesión de revisión y la VM Xubuntu del
+alumno — confirmando que el offset de 56 bytes no era un artefacto de
+una compilación concreta, sino el valor correcto y estable para este
+binario.
 
-### 3.2. Localización de la vulnerabilidad
+### 2.4 Lección de metodología
 
-Mediante inspección de símbolos (`nm`) se obtuvo un mapa de las funciones
-propias del reto, y mediante desensamblado (`objdump`) de las dos funciones
-candidatas de entrada de datos de usuario se determinó que `readUserPass()`
-usa `fgets()` con un tamaño acotado (sin vulnerabilidad), mientras que
-`verifyUserPass()` lee la contraseña con `gets()` sobre un buffer de pila
-(`ebp-0x170`) **sin ninguna comprobación de tamaño**, siendo esta la función
-vulnerable.
+Este caso (offset 40 → 56) ilustra por qué la regla de "medir con gdb,
+nunca asumir un valor de ejemplo o de otro binario" es necesaria incluso
+cuando el BOF parece trivial: el valor de un script de referencia
+genérico puede ser simplemente incorrecto para el binario concreto que
+se está atacando, y solo la ejecución real (no la lectura del código
+fuente) lo confirma o lo descarta sin ambigüedad.
 
-Un punto metodológico relevante: `checksec` informó de la presencia de
-canario a nivel de binario, lo cual podría haberse interpretado erróneamente
-como un obstáculo. Sin embargo, `checksec` informa del binario en su
-conjunto, no función por función. Se comprobó explícitamente, buscando
-referencias al registro de segmento `%gs` en el desensamblado completo de
-`verifyUserPass()`, que esta función en concreto no implementa la
-comprobación de canario (dicha comprobación sólo aparece en funciones
-internas de la biblioteca estándar, no en el código propio del reto). Esto
-permitió descartar la necesidad de filtrar o reconstruir ningún valor de
-canario antes de sobrescribir la dirección de retorno.
+Comando final reproducible:
 
-### 3.3. Medición empírica del offset
+```sh
+python3 exploit.py --binary ./biblioteca_64 --win <addr_win> --offset 56 --bits 64
+```
 
-Siguiendo la misma disciplina que en la Parte 1, el offset no se calculó
-únicamente de forma teórica, sino que se midió empíricamente con la utilidad
-`cyclic` de `pwntools`: se generó un patrón cíclico de 600 bytes como
-contraseña, se observó el valor que queda en el registro EIP en el momento
-del *crash* (`0x64616173`), y mediante `cyclic_find()` se tradujo ese valor a
-un offset de **372 bytes** desde el inicio del buffer de entrada hasta la
-dirección de retorno guardada en pila. Este valor coincide con el cálculo
-teórico a partir del tamaño del buffer (`0x170 + 0x4 = 0x174 = 372`), pero se
-empleó el valor medido, no el calculado a priori, como criterio de
-verificación.
+## 3. Parte 2 — Exploit remoto contra `telnetd4.32.bin`
 
-### 3.4. Explotación
+El objetivo de esta parte era, a partir de un binario cerrado
+proporcionado por el profesorado, llegar a ejecución de comandos a
+través de una función interna (`execute_cmd`) y leer la flag del
+servidor remoto (`10.6.31.40:4218`). El detalle completo, con cada
+comando y su salida, está en
+`Trabajo Final SSI Parte 2/ANALISIS.md`; aquí se resume la metodología y
+los hallazgos clave.
 
-Al estar NX activado, no es posible ejecutar código inyectado en la pila, por
-lo que la estrategia adoptada fue reutilizar código ya presente en el
-binario: se identificó la función `execute_cmd` (`0x0804a052`), que invoca
-directamente `system("/bin/sh ")`. Al no haber PIE, esta dirección es
-constante y no requiere ninguna fuga de información previa. Antes de probar
-contra el servicio remoto, se verificó en local (usando `socat` para
-emular el servicio) que el flujo de ejecución efectivamente llega a
-`execute_cmd`, mediante un punto de ruptura en `gdb` y observando el
-`vfork()` interno que lanza la shell.
+### 3.1 Reconocimiento del binario y sus protecciones
 
-Contra el servicio remoto (`10.6.31.40:4218`) se obtuvo ejecución de comandos
-como el usuario `ssi18`. La ruta de la flag indicada originalmente
-(`/flag/flag.txt`) no existía en el sistema remoto; se localizó mediante
-`find` desde la propia shell obtenida, encontrándose en
-`/flags/ssi18_flag.txt` (con una flag por grupo, cada una accesible solo por
-su usuario correspondiente).
+```sh
+file telnet.4/telnetd4.32.bin
+checksec --file=telnet.4/telnetd4.32.bin
+```
 
-### 3.5. Resultado
+Resultado relevante: ELF 32-bit, Intel 80386, estáticamente enlazado,
+no *stripped*; protecciones `NX enabled`, `No PIE` (base fija
+`0x8048000`), `Stack: Canary found` a nivel de binario.
 
-Flag obtenida y verificada: `trabajo{db572e8a51665e4a3b4e7b0f06517320}`.
+La ausencia de PIE es la clave que simplifica todo el exploit: las
+direcciones de las funciones del propio binario (`verifyUserPass`,
+`execute_cmd`) son constantes entre ejecuciones y no hace falta filtrar
+ninguna dirección en tiempo de ejecución.
 
-## 4. Parte 3 — Módulo de Metasploit
+### 3.2 Localización de la vulnerabilidad
 
-El objetivo de esta parte es portar la vulnerabilidad de `verifyUserPass`
-(Parte 2) a un módulo de Metasploit Framework en Ruby, con la diferencia
-fundamental de que dicho módulo debe ser compatible con **cualquier payload**
-soportado por Metasploit (no un comando fijo como en la Parte 2), y
-verificarse específicamente con el payload Meterpreter.
+Al no estar *stripped*, `nm` lista los símbolos propios del reto. De
+las dos funciones que leen entrada de usuario:
 
-Esto introduce un reto adicional respecto a la Parte 2: mientras que allí
-bastaba con redirigir la ejecución a una función ya existente en el binario,
-aquí el payload debe poder inyectarse y ejecutarse desde la zona de memoria
-donde cae el buffer desbordado, lo cual se ve directamente limitado por la
-protección NX del binario. Superar esa limitación de forma genérica
-constituye la parte central de desarrollo de este módulo.
+- `readUserPass` usa `fgets()` con tamaño acotado (`0xff` sobre un
+  buffer de `0x114`): no es explotable.
+- `verifyUserPass` usa `gets()` **sin límite de tamaño** sobre un
+  buffer en `ebp-0x170`: cualquier contraseña más larga que ese tamaño
+  desborda hacia el `ebp` guardado y la dirección de retorno.
+
+### 3.3 El canario no cubre la función vulnerable
+
+`checksec` informa del binario en conjunto, no función por función. Se
+comprobó explícitamente si `verifyUserPass` comprueba el canario
+buscando referencias al segmento `%gs` en su desensamblado
+(`objdump -d --disassemble=verifyUserPass | grep "gs:"`): no apareció
+ninguna. Contrastando con el resto del binario, el patrón `%gs:0x14`
+solo aparece en funciones internas de glibc, nunca en el código propio
+del reto. Conclusión: el canario existe en el binario (por eso lo
+detecta `checksec`) pero el compilador no lo insertó en
+`verifyUserPass`, por lo que el *overflow* puede llegar directamente
+hasta la dirección de retorno sin necesidad de preservar ningún valor
+de canario.
+
+### 3.4 Offset medido empíricamente: 372 bytes
+
+En vez de fiarse del cálculo teórico (`0x170` de buffer + `0x4` de
+`ebp` guardado = `0x174` = 372 decimal), se midió con un patrón cíclico
+de pwntools, igual que en la Parte 1:
+
+```python
+from pwn import *
+pattern = cyclic(600)
+```
+
+Ejecutando el binario bajo gdb con ese patrón como contraseña, el
+proceso crashea con `EIP = 0x64616173` — un fragmento del propio patrón,
+no una dirección válida, lo que confirma que el control de la ejecución
+ya está en manos del atacante en ese punto. Traduciendo ese valor:
+
+```python
+context.arch = 'i386'
+cyclic_find(0x64616173)  # → 372
+```
+
+El valor medido (372) coincide con el teórico, pero es el medido el que
+se usó en el exploit final, siguiendo la misma disciplina que en la
+Parte 1: nunca dar un offset por bueno sin comprobarlo contra el binario
+real.
+
+### 3.5 El salto: `execute_cmd`
+
+`execute_cmd` (`0x0804a052`) es una función pequeña que llama a
+`system()` con una cadena fija. Calculando estáticamente (sin ejecutar
+el binario, porque no hay PIE) la dirección efectiva de esa cadena a
+partir del `get_pc_thunk` y los desplazamientos del desensamblado, y
+leyéndola con `gdb -batch -ex "x/s <dirección>"`, se confirmó que la
+cadena es `"/bin/sh "`: `execute_cmd` abre una shell que, al llegar
+desde una conexión de red, queda conectada al socket del atacante.
+
+Antes de probar nada contra el servidor remoto, se verificó en local
+—con un breakpoint en `execute_cmd` bajo gdb— que el payload
+(`'A' * 372 + p32(0x0804a052)`) realmente hace saltar la ejecución ahí
+y dispara el `vfork` interno de `system()`.
+
+### 3.6 Verificación contra el servidor real y la flag
+
+Contra `10.6.31.40:4218`:
+
+```sh
+python3 exploit.py 10.6.31.40 4218 --cmd whoami --cmd id
+```
+
+```
+ssi18
+uid=1018(ssi18) gid=1018(ssi18) groups=1018(ssi18),100(users)
+```
+
+La ruta de la flag no era la indicada inicialmente (`/flag/flag.txt`,
+inexistente); se localizó por tanteo desde la shell obtenida con
+`find / -iname "flag*" 2>/dev/null`, que reveló `/flags/`, con un
+fichero por usuario (`ssi01_flag.txt` … `ssi36_flag.txt`), legible solo
+por su propietario. La flag obtenida para `ssi18` fue:
+
+```
+trabajo{db572e8a51665e4a3b4e7b0f06517320}
+```
+
+### 3.7 Lección de metodología
+
+Esta parte confirma, con un caso distinto al de la Parte 1, el mismo
+principio: ni el offset ni la ruta de la flag se dieron por buenos
+hasta comprobarlos de forma empírica (patrón cíclico bajo gdb; `find`
+real sobre el sistema de ficheros remoto), pese a que ambos tenían un
+valor "razonable" asumido de partida que resultó incorrecto o
+incompleto.
+
+## 4. Parte 3 — Módulo Metasploit
+
+El objetivo de esta parte es portar la vulnerabilidad de
+`verifyUserPass` (Parte 2) a un módulo de Metasploit Framework en Ruby,
+con una diferencia fundamental respecto a la Parte 2: el módulo debe
+ser compatible con **cualquier payload** soportado por Metasploit (no
+un comando fijo como `execute_cmd`), y verificarse específicamente con
+el payload Meterpreter.
+
+Esto introduce un reto adicional: mientras que en la Parte 2 bastaba
+con redirigir la ejecución a una función ya existente en el binario,
+aquí el payload debe poder inyectarse y ejecutarse desde la zona de
+memoria donde cae el buffer desbordado, lo cual choca directamente con
+la protección **NX** del binario (confirmada en la sección 3.1).
+Superar esa limitación de forma genérica constituye el núcleo de
+desarrollo de este módulo.
 
 A fecha de esta entrega, esta parte se encuentra **en desarrollo, sin
-verificación completa**. El offset de la vulnerabilidad (372 bytes) y la
-ausencia de canario en `verifyUserPass` ya están confirmados a partir del
-análisis de la Parte 2. El módulo Ruby con los metadatos estándar de
-Metasploit (clase, plataforma, arquitectura, opciones de red) se ha creado y
-carga correctamente en `msfconsole`. La parte pendiente de verificar es la
-ejecución completa de un payload arbitrario sorteando NX, para lo cual se ha
-explorado más de una estrategia sin llegar aún a una sesión Meterpreter
-confirmada de extremo a extremo contra el binario real. Dado que el
-enunciado permite entregar esta memoria describiendo únicamente las partes
-realizadas, se documenta el estado honesto de esta fase en el momento de la
-entrega.
+verificación completa de principio a fin**. Lo que sí está confirmado y
+reutilizado de la Parte 2: el offset de 372 bytes hasta la dirección de
+retorno y la ausencia de canario en `verifyUserPass`. El módulo Ruby
+con los metadatos estándar de Metasploit (clase `Msf::Exploit::Remote`,
+plataforma, arquitectura, opciones de red) se ha creado y carga
+correctamente en `msfconsole` (`search` lo encuentra). La parte
+pendiente de verificar es la ejecución completa de un payload
+arbitrario sorteando NX: se han explorado distintas estrategias de
+análisis del binario sin llegar aún, en el momento de esta entrega, a
+una sesión Meterpreter confirmada de extremo a extremo contra el
+binario real. El enunciado permite entregar esta memoria describiendo
+únicamente las partes realizadas, por lo que se documenta aquí el
+estado honesto de esta fase.
 
-## 5. Conclusiones metodológicas generales
+## 5. Conclusiones
 
-A lo largo de las tres primeras partes se ha seguido una metodología
-consistente que conviene resaltar como aprendizaje transversal:
+A lo largo de las partes completadas se ha seguido una metodología
+consistente, que es en sí misma uno de los aprendizajes centrales del
+trabajo:
 
-- **No asumir valores de ejemplo o plantilla** (offsets, direcciones) sin
-  medirlos directamente contra el binario real con herramientas de análisis
-  dinámico (`gdb`) y verificarlos ejecutando el exploit.
-- **Distinguir entre protecciones a nivel de binario y a nivel de función**:
-  la presencia de un mecanismo de protección (como el canario) en el binario
-  en conjunto no implica que todas sus funciones estén cubiertas por él; hay
-  que comprobarlo función por función cuando sea relevante para la
-  explotación.
-- **Verificar en un entorno local controlado antes de atacar un objetivo
-  remoto**, usando herramientas como `socat` para emular el servicio y `gdb`
-  para confirmar el comportamiento esperado paso a paso.
+- **No asumir valores de ejemplo o plantilla** (offsets, direcciones)
+  sin medirlos directamente contra el binario real con herramientas de
+  análisis dinámico (`gdb`, patrones cíclicos de `pwntools`) y
+  verificarlos ejecutando el exploit de principio a fin. El caso del
+  offset 40 → 56 en la Parte 1 es el ejemplo más claro: un valor
+  "razonable" de partida resultó simplemente incorrecto para este
+  binario concreto.
+- **Distinguir entre protecciones a nivel de binario y a nivel de
+  función**: `checksec` detectó canario en ambos binarios propios y del
+  profesorado, pero en ningún caso basta con esa información agregada
+  — hay que comprobar, función por función, si el compilador insertó
+  realmente la comprobación (`%gs:0x14`) donde se va a explotar.
+- **Verificar en un entorno local controlado antes de atacar un
+  objetivo remoto**, usando `socat` para emular el servicio y `gdb` con
+  puntos de ruptura para confirmar que el flujo de ejecución llega
+  exactamente donde se espera, antes de intentar nada contra
+  `10.6.31.40`.
 - **Diferenciar entre reutilizar código existente y ejecutar código
-  inyectado**: la dificultad de evadir una protección como NX depende
-  fuertemente de si el objetivo es alcanzar una función ya presente en el
-  binario o ejecutar contenido arbitrario, siendo esto último
-  sustancialmente más complejo.
+  inyectado**: la dificultad real de una protección como NX depende de
+  si el objetivo es alcanzar una función ya presente en el binario (Parte
+  2, relativamente directo al no haber PIE) o ejecutar contenido
+  arbitrario elegido por un tercero (Parte 3, sustancialmente más
+  complejo), que es precisamente la frontera en la que se encuentra el
+  trabajo en el momento de esta entrega.
+
+Como valoración de grupo, el ejercicio ha sido útil para distinguir
+entre "parece que funciona" y "está verificado": en varias ocasiones un
+valor calculado teóricamente coincidía con el medido empíricamente
+(los offsets de ambas partes), pero la disciplina de medir y comprobar
+siempre contra el binario y el servidor reales es la que permite
+detectar los casos en que no coinciden, y es ese hábito, más que el
+resultado concreto de cada parte, lo que se considera el principal
+aprendizaje transversal del trabajo.
