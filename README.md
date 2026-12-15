@@ -4,6 +4,44 @@ Repositorio de desarrollo para las cuatro fases del proyecto de explotación de 
 
 ---
 
+## 📦 0. Generar el `.tar.gz` para la entrega (Miaulario)
+
+> **Entrega: 16 dic 2026, 23:55. Formato exigido por el profesor: un único `.tar.gz`. 0 reenvíos permitidos — comprobar bien antes de subir.**
+
+Ejecutar desde la raíz del repo (ajustar la ruta si no coincide):
+
+```bash
+cd "/mnt/c/Users/jongu/Desktop/Trabajo-Seguridad-SSI18"
+tar -czf SSI18_TrabajoFinal.tar.gz -C "Entrega Trabajo Final SSI18" .
+```
+
+Comprobar el contenido (debe salir exactamente `Parte 1/`, `Parte 2/`, `Parte 3/` y `memoria.md`, nada más):
+
+```bash
+tar -tzf SSI18_TrabajoFinal.tar.gz
+```
+
+Verificación extra recomendada — extraer en una carpeta aparte y probar que el exploit de la Parte 1 funciona tal cual, directamente desde lo extraído (incluye los permisos de ejecución del binario):
+
+```bash
+mkdir /tmp/verif_entrega && cd /tmp/verif_entrega
+tar -xzf "/mnt/c/Users/jongu/Desktop/Trabajo-Seguridad-SSI18/SSI18_TrabajoFinal.tar.gz"
+cd "Parte 1" && python3 exploit.py --binary ./biblioteca_64 --bits 64
+```
+
+Debe terminar imprimiendo `SSI{buffer_overflow_academico}`.
+
+**Si decides añadir los README (tras hablar con el profesor):** cópialos primero a `Entrega Trabajo Final SSI18/` y *luego* vuelve a generar el `.tar.gz` con el mismo comando de arriba (recoge automáticamente todo lo que haya en esa carpeta en ese momento):
+
+```bash
+cp "Trabajo Final SSI Parte 1/README.md" "Entrega Trabajo Final SSI18/Parte 1/"
+cp "Trabajo Final SSI Parte 2/README.md" "Entrega Trabajo Final SSI18/Parte 2/"
+cp "Trabajo Final SSI Parte 3/README.md" "Entrega Trabajo Final SSI18/Parte 3/"
+# y luego repetir el tar -czf de arriba
+```
+
+---
+
 ## 🌐 1. Datos del Objetivo y Entorno
 
 | Parámetro | Valor |
