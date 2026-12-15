@@ -11,8 +11,8 @@ Repositorio de desarrollo para las cuatro fases del proyecto de explotación de 
 | **Grupo** | `SSI18` (Grupo 18) |
 | **IP Servidor Remoto** | `10.6.31.40` |
 | **Puerto Remoto** | `4218` |
-| **Ruta Flag Remota** | `/flag/flag.txt` |
-| **Ruta Flag Local (pruebas)** | `/tmp/flag.txt` (o `/flag.txt` en Parte 1) |
+| **Ruta Flag Remota (Parte 2)** | `/flags/<usuario>_flag.txt` (p. ej. `/flags/ssi18_flag.txt`; la ruta inicial `/flag/flag.txt` no existía, se localizó por tanteo con `find`) |
+| **Ruta Flag Local (Parte 1)** | `./flag.txt`, junto al ejecutable `biblioteca_64` |
 
 ---
 
@@ -78,8 +78,8 @@ Desde la carpeta `C:\Users\jongu\Desktop\Trabajo David Jon`, ejecuta:
 
 * **Lanzar exploit remoto contra local o laboratorio (Parte 2):**
   ```bash
-  python3 exploit_remote.py 127.0.0.1 4218
-  python3 exploit_remote.py 10.6.31.40 4218
+  python3 exploit.py 127.0.0.1 4218
+  python3 exploit.py 10.6.31.40 4218
   ```
 
 ---
@@ -88,11 +88,22 @@ Desde la carpeta `C:\Users\jongu\Desktop\Trabajo David Jon`, ejecuta:
 
 ```text
 Trabajo-Seguridad-SSI18/
-├── Trabajo Final SSI Parte 1/   # App TUI en C (biblioteca), Makefile, win() y exploit.py
-├── Trabajo Final SSI Parte 2/   # Exploit remoto (exploit_remote.py) para el binario de laboratorio
-├── setup.sh                     # Configuración automática al iniciar escritorio virtual Linux
-├── guardar.sh                   # Subida rápida a GitHub desde Linux
-├── guardar.bat                  # Subida rápida a GitHub desde Windows
-├── trabajo.pdf                  # Enunciado oficial de la práctica
-└── README.md                    # Esta guía rápida
+├── Trabajo Final SSI Parte 1/     # App TUI en C (biblioteca_64), Makefile, win() y exploit.py
+├── Trabajo Final SSI Parte 2/     # Exploit remoto (exploit.py) para el binario del profesorado
+├── Trabajo Final SSI Parte 3/     # Módulo Metasploit (ssi18_telnetd_bof.rb) + README técnico
+├── memoria.md                     # Parte 4: memoria técnica (máx. 6 páginas, Markdown)
+├── Entrega Trabajo Final SSI18/   # Carpeta final: SOLO los ficheros exigidos por el enunciado,
+│                                  # lista para descargar y subir a la plataforma del curso
+├── telnet.4/                      # Binario del profesorado + etc/passwd simbólico para pruebas locales
+├── setup.sh                       # Configuración automática al iniciar escritorio virtual Linux
+├── guardar.sh                     # Subida rápida a GitHub desde Linux
+├── guardar.bat                    # Subida rápida a GitHub desde Windows
+├── trabajo.pdf                    # Enunciado oficial de la práctica
+├── CLAUDE.md                      # Notas de trabajo y estado del proyecto (no es entregable)
+└── README.md                      # Esta guía rápida
 ```
+
+> Lo único que hay que entregar a la plataforma del curso está dentro de
+> `Entrega Trabajo Final SSI18/`. El resto de ficheros (READMEs, `ANALISIS.md`,
+> `CLAUDE.md`, `trabajo.pdf`, `telnet.4/`, scripts de git) son documentación y
+> apoyo de desarrollo, no entregables.
