@@ -1,5 +1,7 @@
 # Memoria técnica — Trabajo Final SSI (grupo SSI18)
 
+**Autores:** Jon Guardia Arriazu, David Álvaro Fernández
+
 > Documento máximo 6 páginas, sin imágenes ni capturas. Todas las
 > afirmaciones de este documento están respaldadas por ejecución real
 > (gdb, el binario correspondiente, o el servidor remoto), nunca por
