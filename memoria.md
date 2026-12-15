@@ -126,16 +126,13 @@ las dos funciones que leen entrada de usuario:
 ### 3.3 El canario no cubre la función vulnerable
 
 `checksec` informa del binario en conjunto, no función por función. Se
-comprobó explícitamente si `verifyUserPass` comprueba el canario
-buscando referencias al segmento `%gs` en su desensamblado
-(`objdump -d --disassemble=verifyUserPass | grep "gs:"`): no apareció
-ninguna. Contrastando con el resto del binario, el patrón `%gs:0x14`
-solo aparece en funciones internas de glibc, nunca en el código propio
-del reto. Conclusión: el canario existe en el binario (por eso lo
-detecta `checksec`) pero el compilador no lo insertó en
-`verifyUserPass`, por lo que el *overflow* puede llegar directamente
-hasta la dirección de retorno sin necesidad de preservar ningún valor
-de canario.
+comprobó si `verifyUserPass` comprueba el canario buscando referencias
+a `%gs` en su desensamblado (`objdump -d
+--disassemble=verifyUserPass | grep "gs:"`): no apareció ninguna; el
+patrón `%gs:0x14` solo aparece en funciones internas de glibc.
+Conclusión: el canario existe en el binario (por eso lo detecta
+`checksec`) pero el compilador no lo insertó en `verifyUserPass`, así
+que el *overflow* llega directo a la dirección de retorno.
 
 ### 3.4 Offset medido empíricamente: 372 bytes
 
@@ -166,12 +163,11 @@ real.
 ### 3.5 El salto: `execute_cmd`
 
 `execute_cmd` (`0x0804a052`) es una función pequeña que llama a
-`system()` con una cadena fija. Calculando estáticamente (sin ejecutar
-el binario, porque no hay PIE) la dirección efectiva de esa cadena a
-partir del `get_pc_thunk` y los desplazamientos del desensamblado, y
-leyéndola con `gdb -batch -ex "x/s <dirección>"`, se confirmó que la
-cadena es `"/bin/sh "`: `execute_cmd` abre una shell que, al llegar
-desde una conexión de red, queda conectada al socket del atacante.
+`system()` con una cadena fija. Calculando estáticamente (no hay PIE)
+la dirección efectiva de esa cadena a partir del `get_pc_thunk`, y
+leyéndola con `gdb -batch -ex "x/s <dirección>"`, se confirmó que es
+`"/bin/sh "`: `execute_cmd` abre una shell que, llegando desde red,
+queda conectada al socket del atacante.
 
 Antes de probar nada contra el servidor remoto, se verificó en local
 —con un breakpoint en `execute_cmd` bajo gdb— que el payload
@@ -256,15 +252,14 @@ los argumentos de la segunda. Se resolvió reduciendo a una sola llamada
 vía vDSO (`mprotect`) y sustituyendo la segunda por `gets()`, que no
 sufre ese problema.
 
-**Dos falsas pistas al depurar con gdb.** Al enganchar gdb al proceso,
-la ejecución quedó señalada como `shell ()`, interpretado al principio
-como que el payload había alcanzado `/bin/sh`; `nm` reveló que es solo
-una variable global del binario original que cae cerca de la página
-RWX elegida, pura coincidencia de nombre. Y un breakpoint puesto
-exactamente en la dirección donde `gets()` escribe el payload nunca se
-disparaba, porque el propio payload sobrescribe el byte del breakpoint
-antes de que la CPU llegue a ejecutarlo. Ninguna de las dos cosas era
-indicio de un fallo real en la cadena de explotación.
+**Dos falsas pistas al depurar con gdb.** La ejecución quedó señalada
+como `shell ()`, interpretado al principio como que el payload había
+alcanzado `/bin/sh`; `nm` reveló que es solo una variable global del
+binario original cerca de la página RWX elegida, pura coincidencia de
+nombre. Y un breakpoint puesto en la dirección donde `gets()` escribe
+el payload nunca se disparaba, porque el propio payload sobrescribe ese
+byte antes de que la CPU llegue a ejecutarlo. Ninguna de las dos cosas
+indicaba un fallo real en la cadena de explotación.
 
 **`socat` mata el proceso al cerrar la conexión original (el hallazgo
 principal).** En local, la sesión de Metasploit se abría y se cerraba
@@ -297,10 +292,20 @@ simulando el servicio en local, se probó con dos payloads distintos:
 
 Con esto queda cumplido el requisito del enunciado de que el módulo sea
 compatible con cualquier payload y se verifique, al menos, con
-Meterpreter. Queda pendiente, por disponibilidad de tiempo y de acceso
-de red, validar el módulo en una instalación de Metasploit limpia
-(distinta de este entorno de desarrollo) y contra el servidor remoto
-real del profesorado.
+Meterpreter.
+
+Además, se validó el módulo en una instalación de Metasploit limpia e
+independiente del entorno de desarrollo: contenedor Docker oficial
+`metasploitframework/metasploit-framework`, montando solo el `.rb` del
+módulo. Cargado con `loadpath` y lanzado (`use
+exploit/linux/misc/ssi18_telnetd_bof`, `set RHOSTS/RPORT/LHOST/LPORT`,
+`exploit -z -j`), se obtuvo sesión Meterpreter real, confirmada de
+nuevo con `sysinfo`/`getuid`. Con la red por defecto de Docker
+(`bridge`, NAT) la sesión moría igual que en el problema de `socat` ya
+descrito; con `--network host` (sin NAT) quedó estable — de nuevo, una
+particularidad del entorno de prueba, no del exploit. No se ha probado
+contra el servidor remoto real porque el enunciado no lo exige para
+esta parte.
 
 ## 5. Conclusiones
 
@@ -309,29 +314,26 @@ consistente, que es en sí misma uno de los aprendizajes centrales del
 trabajo:
 
 - **No asumir valores de ejemplo o plantilla** (offsets, direcciones)
-  sin medirlos con herramientas de análisis dinámico (`gdb`, patrones
-  cíclicos de `pwntools`) y verificarlos ejecutando el exploit completo.
-  El caso del offset 40 → 56 en la Parte 1 es el ejemplo más claro.
-- **Distinguir protecciones a nivel de binario y a nivel de función**:
+  sin medirlos (`gdb`, patrones cíclicos de `pwntools`) y verificarlos
+  ejecutando el exploit completo. El caso del offset 40 → 56 en la
+  Parte 1 es el ejemplo más claro.
+- **Distinguir protecciones a nivel de binario y de función**:
   `checksec` detectó canario en ambos binarios, pero solo comprobando
-  función por función (`%gs:0x14` en el desensamblado) se sabe si
-  protege realmente el punto que se va a explotar.
+  función por función (`%gs:0x14`) se sabe si protege realmente el
+  punto que se va a explotar.
 - **Diferenciar reutilizar código existente de ejecutar código
   inyectado**: alcanzar una función ya presente en el binario (Parte 2)
   es mucho más simple que sortear NX para ejecutar un payload arbitrario
   (Parte 3, resuelto con una cadena ret2libc que marca memoria propia
   como ejecutable).
 - **No confundir el entorno de pruebas con el objetivo real, ni fiarse
-  de una herramienta de depuración sin contrastarla**: el problema que
-  más costó resolver en la Parte 3 no era el exploit, sino que `socat`
-  terminaba el proceso explotado por un motivo ajeno a la vulnerabilidad
-  (sección 4.2); y una etiqueta de símbolo de gdb resultó ser una
-  coincidencia, no el resultado esperado. Ninguna de las dos cosas se
-  descubrió leyendo código, sino aislando la variable con gdb y
-  contrastando con `nm`.
+  de una herramienta sin contrastarla**: lo que más costó resolver en
+  la Parte 3 no era el exploit, sino que `socat`/Docker terminaban el
+  proceso o la sesión por motivos ajenos a la vulnerabilidad (secciones
+  4.2–4.3); y una etiqueta de símbolo de gdb resultó ser una
+  coincidencia. Ninguna de las dos cosas se vio leyendo código, sino
+  aislando la variable con gdb y contrastando con `nm`.
 
-Como valoración de grupo, el ejercicio ha sido útil para distinguir
-entre "parece que funciona" y "está verificado", incluso cuando una
-observación aparentemente concluyente resultó engañosa hasta
-investigarla hasta el final. Medir siempre contra el binario y el
-servidor reales es el principal aprendizaje del trabajo.
+Medir siempre contra el binario y el servidor reales, y no fiarse de
+"parece que funciona" hasta tenerlo verificado, es el principal
+aprendizaje del trabajo.
