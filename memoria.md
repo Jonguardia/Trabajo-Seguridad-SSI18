@@ -72,18 +72,11 @@ El valor teórico se contrastó ejecutando el exploit con ambos offsets:
 
 Este resultado (flag `SSI{buffer_overflow_academico}`) se reprodujo en
 dos máquinas distintas — la sesión de revisión y la VM Xubuntu del
-alumno — confirmando que el offset de 56 bytes no era un artefacto de
-una compilación concreta, sino el valor correcto y estable para este
-binario.
-
-### 2.4 Lección de metodología
-
-Este caso (offset 40 → 56) ilustra por qué la regla de "medir con gdb,
-nunca asumir un valor de ejemplo o de otro binario" es necesaria incluso
-cuando el BOF parece trivial: el valor de un script de referencia
-genérico puede ser simplemente incorrecto para el binario concreto que
-se está atacando, y solo la ejecución real (no la lectura del código
-fuente) lo confirma o lo descarta sin ambigüedad.
+alumno — confirmando que el offset de 56 bytes era el valor correcto y
+estable para este binario, y no un artefacto de una compilación
+concreta. El caso ilustra por qué conviene medir con gdb en vez de
+asumir el valor de un script de referencia genérico, incluso cuando el
+BOF parece trivial.
 
 Comando final reproducible:
 
@@ -206,12 +199,8 @@ por su propietario. La flag obtenida para `ssi18` fue:
 trabajo{db572e8a51665e4a3b4e7b0f06517320}
 ```
 
-### 3.7 Lección de metodología
-
-Esta parte confirma, con un caso distinto al de la Parte 1, el mismo
-principio: ni el offset ni la ruta de la flag se dieron por buenos
-hasta comprobarlos de forma empírica (patrón cíclico bajo gdb; `find`
-real sobre el sistema de ficheros remoto), pese a que ambos tenían un
+Como en la Parte 1, ni el offset ni la ruta de la flag se dieron por
+buenos hasta comprobarlos de forma empírica, pese a que ambos tenían un
 valor "razonable" asumido de partida que resultó incorrecto o
 incompleto.
 
@@ -232,20 +221,84 @@ la protección **NX** del binario (confirmada en la sección 3.1).
 Superar esa limitación de forma genérica constituye el núcleo de
 desarrollo de este módulo.
 
-A fecha de esta entrega, esta parte se encuentra **en desarrollo, sin
-verificación completa de principio a fin**. Lo que sí está confirmado y
-reutilizado de la Parte 2: el offset de 372 bytes hasta la dirección de
-retorno y la ausencia de canario en `verifyUserPass`. El módulo Ruby
-con los metadatos estándar de Metasploit (clase `Msf::Exploit::Remote`,
-plataforma, arquitectura, opciones de red) se ha creado y carga
-correctamente en `msfconsole` (`search` lo encuentra). La parte
-pendiente de verificar es la ejecución completa de un payload
-arbitrario sorteando NX: se han explorado distintas estrategias de
-análisis del binario sin llegar aún, en el momento de esta entrega, a
-una sesión Meterpreter confirmada de extremo a extremo contra el
-binario real. El enunciado permite entregar esta memoria describiendo
-únicamente las partes realizadas, por lo que se documenta aquí el
-estado honesto de esta fase.
+### 4.1 Estrategia: ret2libc reutilizando funciones del propio binario
+
+Al ser el binario estático, sus propias `mprotect()` y `gets()` están
+garantizadas en el ejecutable, sin depender de una `libc.so` externa
+sujeta a ASLR. Esto permite una cadena **ret2libc** sin necesidad de
+ROP con syscalls crudas (se comprobó con `objdump` que el binario no
+contiene gadgets `int 0x80 ; ret` ni `sysenter` independientes, lo que
+descartó esa vía):
+
+1. El overflow redirige la ejecución a `mprotect()` (`0x08073150`),
+   marcando como RWX una página fija dentro de `.bss`
+   (`0x08110000`, constante por no haber PIE).
+2. Un gadget ya existente en el binario, `add esp, 0xc ; ret`
+   (`0x08072dfc`, localizado dentro de `__get_nprocs+0x1c`), limpia los
+   tres argumentos de `mprotect` de la pila.
+3. La ejecución continúa hacia una **segunda llamada a `gets()`**
+   (`0x0805b940`), cuyo buffer de destino es esa misma página RWX.
+4. El "retorno" falso de esa segunda `gets()` es la propia dirección de
+   la página: en cuanto `gets()` termina de leer la línea con el
+   payload real de Metasploit, la ejecución salta directamente a él.
+
+Todas las direcciones se verificaron contra el binario real con `nm` y
+`objdump`, nunca se asumieron.
+
+### 4.2 Problemas encontrados durante el desarrollo
+
+**Desplazamiento de `%esp` por el vDSO.** Las primeras versiones
+encadenaban dos llamadas vía vDSO (`mprotect` + `read` crudo), y el
+desplazamiento de pila que introduce `call *%gs:0x10` en ambas rompía
+los argumentos de la segunda. Se resolvió reduciendo a una sola llamada
+vía vDSO (`mprotect`) y sustituyendo la segunda por `gets()`, que no
+sufre ese problema.
+
+**Dos falsas pistas al depurar con gdb.** Al enganchar gdb al proceso,
+la ejecución quedó señalada como `shell ()`, interpretado al principio
+como que el payload había alcanzado `/bin/sh`; `nm` reveló que es solo
+una variable global del binario original que cae cerca de la página
+RWX elegida, pura coincidencia de nombre. Y un breakpoint puesto
+exactamente en la dirección donde `gets()` escribe el payload nunca se
+disparaba, porque el propio payload sobrescribe el byte del breakpoint
+antes de que la CPU llegue a ejecutarlo. Ninguna de las dos cosas era
+indicio de un fallo real en la cadena de explotación.
+
+**`socat` mata el proceso al cerrar la conexión original (el hallazgo
+principal).** En local, la sesión de Metasploit se abría y se cerraba
+de inmediato (`session N closed` sin `opened` previo), pese a que la
+cadena ROP y el salto al payload eran correctos (confirmado con gdb).
+La causa: `socat TCP-LISTEN:...,fork EXEC:...` termina el proceso hijo
+con `SIGTERM` en cuanto la conexión TCP original se cierra, **aunque
+ese proceso ya haya abierto su propia conexión de vuelta** vía el
+payload. El log de `socat` lo refleja (`waitpid(): child ... exited
+with status 154/10`, códigos no nulos típicos de terminación por
+señal). Solución: activar `PrependFork` en el módulo
+(`DefaultOptions => { 'PrependFork' => true }`), que hace que el
+payload ejecute su propio `fork()` antes de arrancar, dejando la sesión
+real en un proceso hijo inmune a esa limpieza de `socat`. Contra el
+servidor real del profesorado no debería darse (no hay un supervisor
+de ese tipo), pero se deja activada por robustez.
+
+### 4.3 Verificación
+
+Con el módulo cargado (`search ssi18` lo localiza como
+`exploit/linux/misc/ssi18_telnetd_bof`, `Check: Yes`) y `socat`
+simulando el servicio en local, se probó con dos payloads distintos:
+
+- `linux/x86/shell_reverse_tcp`: sesión de shell abierta y funcional,
+  confirmado con `id`, `whoami` y `uname -a` ejecutados en el proceso
+  remoto.
+- `linux/x86/meterpreter/reverse_tcp`: sesión Meterpreter abierta,
+  confirmado con `sysinfo`, `getuid`, y una shell interactiva adicional
+  (`shell` dentro de la sesión Meterpreter) funcionando con normalidad.
+
+Con esto queda cumplido el requisito del enunciado de que el módulo sea
+compatible con cualquier payload y se verifique, al menos, con
+Meterpreter. Queda pendiente, por disponibilidad de tiempo y de acceso
+de red, validar el módulo en una instalación de Metasploit limpia
+(distinta de este entorno de desarrollo) y contra el servidor remoto
+real del profesorado.
 
 ## 5. Conclusiones
 
@@ -254,35 +307,29 @@ consistente, que es en sí misma uno de los aprendizajes centrales del
 trabajo:
 
 - **No asumir valores de ejemplo o plantilla** (offsets, direcciones)
-  sin medirlos directamente contra el binario real con herramientas de
-  análisis dinámico (`gdb`, patrones cíclicos de `pwntools`) y
-  verificarlos ejecutando el exploit de principio a fin. El caso del
-  offset 40 → 56 en la Parte 1 es el ejemplo más claro: un valor
-  "razonable" de partida resultó simplemente incorrecto para este
-  binario concreto.
-- **Distinguir entre protecciones a nivel de binario y a nivel de
-  función**: `checksec` detectó canario en ambos binarios propios y del
-  profesorado, pero en ningún caso basta con esa información agregada
-  — hay que comprobar, función por función, si el compilador insertó
-  realmente la comprobación (`%gs:0x14`) donde se va a explotar.
-- **Verificar en un entorno local controlado antes de atacar un
-  objetivo remoto**, usando `socat` para emular el servicio y `gdb` con
-  puntos de ruptura para confirmar que el flujo de ejecución llega
-  exactamente donde se espera, antes de intentar nada contra
-  `10.6.31.40`.
-- **Diferenciar entre reutilizar código existente y ejecutar código
-  inyectado**: la dificultad real de una protección como NX depende de
-  si el objetivo es alcanzar una función ya presente en el binario (Parte
-  2, relativamente directo al no haber PIE) o ejecutar contenido
-  arbitrario elegido por un tercero (Parte 3, sustancialmente más
-  complejo), que es precisamente la frontera en la que se encuentra el
-  trabajo en el momento de esta entrega.
+  sin medirlos con herramientas de análisis dinámico (`gdb`, patrones
+  cíclicos de `pwntools`) y verificarlos ejecutando el exploit completo.
+  El caso del offset 40 → 56 en la Parte 1 es el ejemplo más claro.
+- **Distinguir protecciones a nivel de binario y a nivel de función**:
+  `checksec` detectó canario en ambos binarios, pero solo comprobando
+  función por función (`%gs:0x14` en el desensamblado) se sabe si
+  protege realmente el punto que se va a explotar.
+- **Diferenciar reutilizar código existente de ejecutar código
+  inyectado**: alcanzar una función ya presente en el binario (Parte 2)
+  es mucho más simple que sortear NX para ejecutar un payload arbitrario
+  (Parte 3, resuelto con una cadena ret2libc que marca memoria propia
+  como ejecutable).
+- **No confundir el entorno de pruebas con el objetivo real, ni fiarse
+  de una herramienta de depuración sin contrastarla**: el problema que
+  más costó resolver en la Parte 3 no era el exploit, sino que `socat`
+  terminaba el proceso explotado por un motivo ajeno a la vulnerabilidad
+  (sección 4.2); y una etiqueta de símbolo de gdb resultó ser una
+  coincidencia, no el resultado esperado. Ninguna de las dos cosas se
+  descubrió leyendo código, sino aislando la variable con gdb y
+  contrastando con `nm`.
 
 Como valoración de grupo, el ejercicio ha sido útil para distinguir
-entre "parece que funciona" y "está verificado": en varias ocasiones un
-valor calculado teóricamente coincidía con el medido empíricamente
-(los offsets de ambas partes), pero la disciplina de medir y comprobar
-siempre contra el binario y el servidor reales es la que permite
-detectar los casos en que no coinciden, y es ese hábito, más que el
-resultado concreto de cada parte, lo que se considera el principal
-aprendizaje transversal del trabajo.
+entre "parece que funciona" y "está verificado", incluso cuando una
+observación aparentemente concluyente resultó engañosa hasta
+investigarla hasta el final. Medir siempre contra el binario y el
+servidor reales es el principal aprendizaje del trabajo.
