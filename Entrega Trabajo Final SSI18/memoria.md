@@ -241,16 +241,15 @@ descartó esa vía):
    payload real de Metasploit, la ejecución salta directamente a él.
 
 Todas las direcciones se verificaron contra el binario real con `nm` y
-`objdump`, nunca se asumieron.
+`objdump`, nunca se asumieron. El módulo activa además `PrependFork` y
+`ExitFunction => 'thread'` por defecto (motivo en 4.2).
 
 ### 4.2 Problemas encontrados durante el desarrollo
 
-**Desplazamiento de `%esp` por el vDSO.** Las primeras versiones
-encadenaban dos llamadas vía vDSO (`mprotect` + `read` crudo), y el
-desplazamiento de pila que introduce `call *%gs:0x10` en ambas rompía
-los argumentos de la segunda. Se resolvió reduciendo a una sola llamada
-vía vDSO (`mprotect`) y sustituyendo la segunda por `gets()`, que no
-sufre ese problema.
+**Desplazamiento de `%esp` por el vDSO.** Dos llamadas vía vDSO
+(`mprotect` + `read` crudo) rompían sus argumentos entre sí por el
+desplazamiento de pila de `call *%gs:0x10`. Resuelto con una sola
+llamada vDSO (`mprotect`) y `gets()` para la segunda, que no lo sufre.
 
 **Dos falsas pistas al depurar con gdb.** La ejecución quedó señalada
 como `shell ()`, interpretado al principio como que el payload había
@@ -262,50 +261,53 @@ byte antes de que la CPU llegue a ejecutarlo. Ninguna de las dos cosas
 indicaba un fallo real en la cadena de explotación.
 
 **`socat` mata el proceso al cerrar la conexión original (el hallazgo
-principal).** En local, la sesión de Metasploit se abría y se cerraba
-de inmediato (`session N closed` sin `opened` previo), pese a que la
-cadena ROP y el salto al payload eran correctos (confirmado con gdb).
-La causa: `socat TCP-LISTEN:...,fork EXEC:...` termina el proceso hijo
-con `SIGTERM` en cuanto la conexión TCP original se cierra, **aunque
-ese proceso ya haya abierto su propia conexión de vuelta** vía el
-payload. El log de `socat` lo refleja (`waitpid(): child ... exited
-with status 154/10`, códigos no nulos típicos de terminación por
-señal). Solución: activar `PrependFork` en el módulo
+principal).** En local la sesión se abría y cerraba de inmediato
+(`session N closed` sin `opened`), pese a que la cadena ROP y el salto
+al payload eran correctos (confirmado con gdb). Causa: `socat
+TCP-LISTEN:...,fork EXEC:...` mata el proceso hijo con `SIGTERM` al
+cerrarse la conexión TCP original, **aunque ese proceso ya haya abierto
+su propia conexión de vuelta**. Solución: `PrependFork`
 (`DefaultOptions => { 'PrependFork' => true }`), que hace que el
-payload ejecute su propio `fork()` antes de arrancar, dejando la sesión
-real en un proceso hijo inmune a esa limpieza de `socat`. Contra el
-servidor real del profesorado no debería darse (no hay un supervisor
-de ese tipo), pero se deja activada por robustez.
+payload haga su propio `fork()` antes de arrancar, dejando la sesión en
+un proceso hijo inmune a esa limpieza. Contra el servidor real no
+debería darse, pero se deja activada por robustez.
 
 ### 4.3 Verificación
 
-Con el módulo cargado (`search ssi18` lo localiza como
-`exploit/linux/misc/ssi18_telnetd_bof`, `Check: Yes`) y `socat`
-simulando el servicio en local, se probó con dos payloads distintos:
+El módulo se usa copiándolo a `~/.msf4/modules/exploits/linux/misc/`
+(o con `loadpath <carpeta>` apuntando a donde esté el `.rb`) y
+cargándolo con `use exploit/linux/misc/ssi18_telnetd_bof`. Con `socat`
+simulando el servicio en local, se probó con dos payloads:
 
-- `linux/x86/shell_reverse_tcp`: sesión de shell abierta y funcional,
-  confirmado con `id`, `whoami` y `uname -a` ejecutados en el proceso
-  remoto.
-- `linux/x86/meterpreter/reverse_tcp`: sesión Meterpreter abierta,
-  confirmado con `sysinfo`, `getuid`, y una shell interactiva adicional
-  (`shell` dentro de la sesión Meterpreter) funcionando con normalidad.
+- `linux/x86/shell_reverse_tcp`: sesión abierta y estable. Salida real:
+  ```
+  id      -> uid=1000(jongu) gid=1000(jongu) groups=1000(jongu),...
+  whoami  -> jongu
+  uname -a -> Linux JonGuardia 6.18.58.1-microsoft-standard-WSL2 ...
+  ```
+- `linux/x86/meterpreter/reverse_tcp`: sesión abierta y estable. Salida real:
+  ```
+  sessions -l
+    Id  Type                   Connection
+    9   meterpreter x86/linux  127.0.0.1:4444 -> 127.0.0.1:39518
+  sysinfo  -> Computer: JonGuardia.localdomain / Ubuntu 26.04 / x64
+  getuid   -> Server username: jongu
+  ```
 
 Con esto queda cumplido el requisito del enunciado de que el módulo sea
 compatible con cualquier payload y se verifique, al menos, con
 Meterpreter.
 
-Además, se validó el módulo en una instalación de Metasploit limpia e
-independiente del entorno de desarrollo: contenedor Docker oficial
-`metasploitframework/metasploit-framework`, montando solo el `.rb` del
-módulo. Cargado con `loadpath` y lanzado (`use
-exploit/linux/misc/ssi18_telnetd_bof`, `set RHOSTS/RPORT/LHOST/LPORT`,
-`exploit -z -j`), se obtuvo sesión Meterpreter real, confirmada de
-nuevo con `sysinfo`/`getuid`. Con la red por defecto de Docker
-(`bridge`, NAT) la sesión moría igual que en el problema de `socat` ya
-descrito; con `--network host` (sin NAT) quedó estable — de nuevo, una
-particularidad del entorno de prueba, no del exploit. No se ha probado
-contra el servidor remoto real porque el enunciado no lo exige para
-esta parte.
+Además, se validó en una instalación de Metasploit limpia e
+independiente del entorno de desarrollo (contenedor Docker oficial
+`metasploitframework/metasploit-framework`, montando solo el `.rb`),
+tal como exige el enunciado para esta parte: se obtuvo igualmente
+sesión Meterpreter real, confirmada de nuevo con `sysinfo`/`getuid`.
+Con la red por defecto de Docker (`bridge`, NAT) la sesión moría igual
+que en el problema de `socat`; con `--network host` (sin NAT) quedó
+estable. El binario `telnetd4.32.bin` es del profesorado y no se
+incluye en la entrega; no se ha probado contra el servidor remoto real
+porque el enunciado no lo exige para esta parte.
 
 ## 5. Conclusiones
 
@@ -321,19 +323,16 @@ trabajo:
   `checksec` detectó canario en ambos binarios, pero solo comprobando
   función por función (`%gs:0x14`) se sabe si protege realmente el
   punto que se va a explotar.
-- **Diferenciar reutilizar código existente de ejecutar código
-  inyectado**: alcanzar una función ya presente en el binario (Parte 2)
-  es mucho más simple que sortear NX para ejecutar un payload arbitrario
-  (Parte 3, resuelto con una cadena ret2libc que marca memoria propia
-  como ejecutable).
-- **No confundir el entorno de pruebas con el objetivo real, ni fiarse
-  de una herramienta sin contrastarla**: lo que más costó resolver en
-  la Parte 3 no era el exploit, sino que `socat`/Docker terminaban el
-  proceso o la sesión por motivos ajenos a la vulnerabilidad (secciones
-  4.2–4.3); y una etiqueta de símbolo de gdb resultó ser una
-  coincidencia. Ninguna de las dos cosas se vio leyendo código, sino
-  aislando la variable con gdb y contrastando con `nm`.
+- **Diferenciar reutilizar código de ejecutar código inyectado**:
+  alcanzar una función ya presente (Parte 2) es mucho más simple que
+  sortear NX para ejecutar un payload arbitrario (Parte 3, resuelto con
+  ret2libc marcando memoria propia como ejecutable).
+- **No confundir el entorno de pruebas con el objetivo real**: lo que
+  más costó resolver en la Parte 3 no era el exploit, sino que
+  `socat`/Docker terminaban el proceso o la sesión por motivos ajenos a
+  la vulnerabilidad (4.2–4.3), y una etiqueta de símbolo de gdb resultó
+  ser coincidencia — ninguna de las dos cosas se vio leyendo código,
+  sino aislando la variable con gdb y contrastando con `nm`.
 
 Medir siempre contra el binario y el servidor reales, y no fiarse de
-"parece que funciona" hasta tenerlo verificado, es el principal
-aprendizaje del trabajo.
+"parece que funciona" sin verificarlo, es el aprendizaje principal.
