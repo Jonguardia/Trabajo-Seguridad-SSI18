@@ -91,10 +91,8 @@ python3 exploit.py --binary ./biblioteca_64 --win <addr_win> --offset 56 --bits 
 El objetivo de esta parte era, a partir de un binario cerrado
 proporcionado por el profesorado, llegar a ejecución de comandos a
 través de una función interna (`execute_cmd`) y leer la flag del
-servidor remoto (`10.6.31.40:4218`). El detalle completo, con cada
-comando y su salida, está en
-`Trabajo Final SSI Parte 2/ANALISIS.md`; aquí se resume la metodología y
-los hallazgos clave.
+servidor remoto (`10.6.31.40:4218`). A continuación se resume la
+metodología seguida y los hallazgos clave.
 
 ### 3.1 Reconocimiento del binario y sus protecciones
 
