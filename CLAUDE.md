@@ -6,8 +6,8 @@ Binario del profesorado disponible en 10.6.31.40:4218 (a partir de la semana ind
 ## Estructura del repo
 - `Trabajo Final SSI Parte 1/`: app en C con TUI (gestión de usuarios + CRUD de datos + persistencia en ficheros) con una vulnerabilidad Buffer Overflow propia que salta a `win()`. Incluye `exploit.py` local.
 - `Trabajo Final SSI Parte 2/`: exploit contra el binario proporcionado por el profesorado, debe llegar a `execute_cmd`. Acepta IP como argv[1] y puerto como argv[2].
-- `Trabajo Final SSI Parte 3/` (pendiente de crear): módulo Ruby para Metasploit.
-- `memoria.md` (pendiente de crear): documento técnico final, máximo 6 páginas, formato Markdown, sin imágenes ni capturas.
+- `Trabajo Final SSI Parte 3/`: módulo Ruby para Metasploit.
+- `memoria.md`: documento técnico final, máximo 6 páginas, formato Markdown, sin imágenes ni capturas.
 
 ## Arquitectura (confirmado)
 - Binario del profesorado (`telnet.4/telnetd4.32.bin`): ELF 32-bit, Intel 80386, no stripped. Confirmado con `file`.
@@ -44,5 +44,7 @@ Binario del profesorado disponible en 10.6.31.40:4218 (a partir de la semana ind
 - [x] **Parte 2: carpeta limpiada** — se eliminó un duplicado accidental del código de `biblioteca_64` (Parte 1) que estaba en "Trabajo Final SSI Parte 2"; ahora contiene el `exploit.py` y `README.md` reales de esta parte
 - [x] Parte 2: `telnet.4/etc/passwd` (symlink de pruebas locales) se mantiene en el repo — util para reproducir la prueba local sin depender del servidor del laboratorio
 - [x] **Parte 2: COMPLETA Y ENTREGABLE**
-- [ ] Parte 3: módulo Metasploit (Ruby)
-- [ ] Parte 4: memoria técnica (puede ya redactarse la sección de la Parte 1 con el hallazgo del offset 40→56 como ejemplo de metodología de análisis)
+- [x] Parte 3: módulo Metasploit (Ruby) (`ssi18_telnetd_bof.rb`) — payload-agnóstico (`Platform => 'linux'`, `Arch => ARCH_X86`, sin restricciones de payload), verificado con Meterpreter, y validado en una instalación limpia de Metasploit (Docker oficial, sin configuraciones particulares del entorno de desarrollo)
+- [x] **Parte 3: COMPLETA Y ENTREGABLE**
+- [x] Parte 4: memoria técnica (`memoria.md`) — Markdown, sin imágenes, 6 páginas exactas (comprobado con `pandoc`+`pdfinfo`), cubre problemas encontrados, metodología, análisis, justificación técnica y explotación de las tres partes
+- [x] **Parte 4: COMPLETA Y ENTREGABLE**
